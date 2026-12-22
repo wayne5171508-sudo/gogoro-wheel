@@ -1,0 +1,35 @@
+# 每天讀一次轉盤資料，避免 Supabase 免費版因閒置被暫停（只讀取，不抽獎、不動庫存）
+name: 每日自動連線
+on:
+  schedule:
+    - cron: '17 1 * * *' # 台灣時間每天約 09:17
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: 讀取門市與轉盤
+        run: |
+          cat > ping.mjs <<'JS'
+          import fs from 'node:fs';
+          const rpc = new Function(fs.readFileSync('config.js', 'utf8') + ';return rpc')();
+          const stores = await rpc('get_stores', {});
+          if (!stores?.length) throw new Error('讀不到門市');
+          for (const s of stores) {
+            const name = typeof s === 'string' ? s : s.name;
+            const d = await rpc('get_wheel', { p_wheel: 'A', p_store: name });
+            console.log(name, '可抽獎品', d.available.length);
+          }
+          JS
+          for i in 1 2 3; do node ping.mjs && exit 0; sleep 30; done
+          exit 1
+      - name: 重新啟用排程（公開 repo 60 天沒更新，GitHub 會停用排程）
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/keepalive.yml/enable"
